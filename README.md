@@ -113,7 +113,15 @@ exactly the same duel log. The Arena and Replay screens show the **seed** and
 a short **FNV-1a hash of the duel log** in large type, with a
 *Verify determinism* button that re-runs the duel and compares hashes.
 Exported duel logs carry the hash, and import rejects a log whose contents
-do not hash to it.
+do not hash to it. Import also validates the log's shape before replaying
+it — format tag, exactly 30 orders and 60 entries (30 orders × 2 playings),
+well-formed seats/bids, numeric totals and an 8-hex-digit hash — and names
+the specific problem (for example which entry is malformed, or that the
+contents no longer hash to the embedded hash because the log was edited
+after export). To check determinism by hand: export a duel, re-run the same
+seed and bots on the Arena screen, and press *Verify determinism*; the
+re-run must report the identical hash, and re-importing the exported JSON
+must land on the same replay.
 
 ## Source layout
 

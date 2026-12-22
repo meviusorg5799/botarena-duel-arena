@@ -41,9 +41,12 @@ export function exportDuelLogJson(duel) {
 }
 
 /**
- * Import and validate a duel log JSON. Checks the format tag, the 60
- * entries and that the embedded hash matches the log contents, so a
- * tampered or truncated log is rejected instead of replayed.
+ * Import and validate a duel log JSON. Checks the format tag, the 30 orders
+ * and 60 entries, the shape of every entry, and that the embedded hash
+ * matches the log contents, so a tampered, truncated or hand-edited log is
+ * rejected with a specific reason instead of crashing the Replay screen or
+ * being replayed as if it were real. The hash is the determinism proof:
+ * same seed + same two bots always re-exports a log with the same hash.
  */
 export function importDuelLogJson(text) {
   let duel;
@@ -52,18 +55,39 @@ export function importDuelLogJson(text) {
   } catch (err) {
     throw new Error(`not valid JSON (${err.message})`);
   }
-  if (!duel || duel.format !== 'botarena-duel/v1') {
+  if (!duel || typeof duel !== 'object' || duel.format !== 'botarena-duel/v1') {
     throw new Error('missing format tag "botarena-duel/v1"');
   }
-  if (!Array.isArray(duel.entries) || duel.entries.length !== 60) {
-    throw new Error(`expected 60 order entries, got ${duel.entries?.length ?? 'none'}`);
+  if (!duel.botAId || !duel.botBId || duel.seed === undefined) {
+    throw new Error('log is missing bot ids or seed');
   }
-  if (!duel.botAId || !duel.botBId || duel.seed === undefined || !duel.totals) {
-    throw new Error('log is missing bot ids, seed or totals');
+  if (!Array.isArray(duel.orders) || duel.orders.length !== 30) {
+    throw new Error(`expected 30 orders, got ${duel.orders?.length ?? 'none'}`);
+  }
+  if (!Array.isArray(duel.entries) || duel.entries.length !== 60) {
+    throw new Error(`expected 60 order entries (30 orders x 2 playings), got ${duel.entries?.length ?? 'none'}`);
+  }
+  for (const [i, e] of duel.entries.entries()) {
+    const seatOk = (s) => s && typeof s.botId === 'string'
+      && (s.bid === null || Number.isInteger(s.bid))
+      && typeof s.valid === 'boolean'
+      && Number.isFinite(s.capacityAfter) && Number.isFinite(s.scoreAfter);
+    if (!e || !e.order || !Number.isInteger(e.order.size) || !Number.isInteger(e.order.ceiling)
+        || !seatOk(e.seatA) || !seatOk(e.seatB)
+        || ![1, 2].includes(e.playing) || !Number.isInteger(e.index)) {
+      throw new Error(`entry ${i + 1} is malformed (order, seats, playing or index)`);
+    }
+  }
+  if (!duel.totals || !Number.isFinite(duel.totals[duel.botAId])
+      || !Number.isFinite(duel.totals[duel.botBId])) {
+    throw new Error('log totals are missing or not numbers for both bots');
+  }
+  if (typeof duel.hash !== 'string' || !/^[0-9a-f]{8}$/.test(duel.hash)) {
+    throw new Error('log hash is missing or not 8 hex digits');
   }
   const recomputed = duelLogHash(duel);
   if (duel.hash !== recomputed) {
-    throw new Error(`hash mismatch: log says #${duel.hash}, contents hash to #${recomputed}`);
+    throw new Error(`hash mismatch: log says #${duel.hash}, contents hash to #${recomputed} — the log was edited after export`);
   }
   return duel;
 }

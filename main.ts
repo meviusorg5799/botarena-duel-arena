@@ -11,7 +11,7 @@
 // Serve the app: any static server over game/, e.g. `npx serve game`
 // (ES modules do not load from a file:// double-click in Chrome).
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
@@ -19,12 +19,37 @@ import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-g
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
+// Preflight: fail loudly and early, before writing anything, if the entry
+// beside this file is incomplete. Without this a missing game/index.html or
+// a short screenshots/ folder would only surface as an opaque dossier
+// refusal (or worse, a silently empty screenshots/ in /output). The gate
+// wants exactly game/index.html plus 3-4 screenshots; check both here so a
+// local run tells the developer precisely what to fix.
+function preflightEntry(): string[] {
+  const problems: string[] = [];
+  if (!existsSync(join(here, 'game', 'index.html'))) {
+    problems.push('game/index.html is missing (the app must open from game/)');
+  }
+  const shotsDir = join(here, 'screenshots');
+  const shots = existsSync(shotsDir)
+    ? readdirSync(shotsDir).filter((name) => /\.(png|jpe?g)$/i.test(name)).sort()
+    : [];
+  if (shots.length < 3 || shots.length > 4) {
+    problems.push(`screenshots/ must hold 3-4 PNG/JPEG images, found ${shots.length}`);
+  }
+  return problems;
+}
+
+const problems = preflightEntry();
+if (problems.length > 0) {
+  for (const problem of problems) console.error(`BotArena: ${problem}`);
+  process.exit(1);
+}
+
 mkdirSync(out, { recursive: true });
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
 mkdirSync(join(out, 'screenshots'), { recursive: true });
-if (existsSync(join(here, 'screenshots'))) {
-  cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
-}
+cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
 
 // The gate's caps: only text_max_bytes shapes the dossier bytes; the rest
 // refuse an entry the gate would refuse (screenshot count/size, game tree).
